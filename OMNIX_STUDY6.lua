@@ -1,4 +1,4 @@
--- // OMNIX_STUDY6.lua v7.7.2 (loader publico: Havert157/omnix-loaders)
+-- // OMNIX_STUDY6.lua v7.8.0 (UI blackout + azul do banner #347BAD + banner no topo da aba Farm)
 -- AUTO-FARM da raid Drones_1 (Defense of the Earth) sem nenhuma acao manual:
 --   1) HUB: entra sozinho (Camper -> Aceitar -> Local -> HostStart) e agenda
 --      auto-exec no proximo servidor via queue_on_teleport (run.lua local/URL).
@@ -24,7 +24,7 @@
 --      (tema, configs). Nucleo fala so com o adapter UI.* -> trocar a lib de UI
 --      nao mexe no farm. Fallback: painel local se o Nyx nao carregar.
 
-local VERSION = "7.7.2"
+local VERSION = "7.8.0"
 local DIR = "OMNIX_STUDY6"
 local LOGFILE = DIR .. "/log.txt"
 local LOGS_DIR = DIR .. "/logs"
@@ -514,6 +514,90 @@ end
 -- Fallback local: painel simples (caso o Nyx nao carregue).
 local NYX_URL = "https://raw.githubusercontent.com/tazasa/nyx-ui/main/Nyx_Library.lua"
 local NYX_ICON = "electricity"
+-- Tema blackout + acento azul extraido do banner (banner.jpg: hue dominante ~205, paleta media #435764).
+local ACCENT = Color3.fromRGB(52, 123, 173) -- #347BAD
+local BANNER_URL = "https://raw.githubusercontent.com/Havert157/omnix-loaders/main/banner.jpg"
+local BANNER_CACHE = DIR .. "/ui/banner.jpg"
+
+local function readBannerFile(path, minBytes)
+	if type(readfile) ~= "function" then return nil end
+	local ok, d = pcall(readfile, path)
+	if ok and type(d) == "string" and #d > (minBytes or 500) then return d end
+	return nil
+end
+
+local function findLocalBanner()
+	local dlDirs = { "/sdcard/Download", "/storage/emulated/0/Download", "/workspace/Downloads" }
+	local otherDirs = { "/sdcard/Download/Downloads", "/sdcard/Pictures", "/sdcard/Delta/Workspace" }
+	local exts = { "jpg", "jpeg", "png", "webp" }
+	for _, dir in ipairs(dlDirs) do
+		for _, ext in ipairs(exts) do
+			local p = dir .. "/banner." .. ext
+			local d = readBannerFile(p, 500)
+			if d then return p, d end
+		end
+	end
+	for _, dir in ipairs(otherDirs) do
+		for _, ext in ipairs(exts) do
+			local p = dir .. "/banner." .. ext
+			local d = readBannerFile(p, 500)
+			if d then return p, d end
+		end
+	end
+	if type(listfiles) ~= "function" then return nil, nil end
+	for _, dir in ipairs(dlDirs) do
+		local ok, files = pcall(listfiles, dir)
+		if ok and type(files) == "table" then
+			for _, f in ipairs(files) do
+				local fp = tostring(f)
+				if not fp:find("/", 1, true) then fp = dir .. "/" .. fp end
+				local lf = fp:lower()
+				if lf:find("banner", 1, true) and (lf:match("%.jpe?g$") or lf:match("%.png$") or lf:match("%.webp$")) then
+					local d = readBannerFile(fp, 5000)
+					if d then return fp, d end
+				end
+			end
+		end
+	end
+	local bestPath, bestData, bestSize = nil, nil, 0
+	for _, dir in ipairs(dlDirs) do
+		local ok, files = pcall(listfiles, dir)
+		if ok and type(files) == "table" then
+			for _, f in ipairs(files) do
+				local fp = tostring(f)
+				if not fp:find("/", 1, true) then fp = dir .. "/" .. fp end
+				local lf = fp:lower()
+				if lf:match("%.jpe?g$") or lf:match("%.png$") or lf:match("%.webp$") then
+					local d = readBannerFile(fp, 5000)
+					if d and #d > bestSize then bestSize, bestPath, bestData = #d, fp, d end
+				end
+			end
+		end
+	end
+	if bestPath then return bestPath, bestData end
+	return nil, nil
+end
+
+local function getBannerAsset()
+	if type(getcustomasset) ~= "function" or type(writefile) ~= "function" then return nil end
+	local ok, asset = pcall(function()
+		local data = nil
+		local _, ld = findLocalBanner()
+		if ld then data = ld end
+		if not data then data = readBannerFile(BANNER_CACHE, 500) end
+		if not data then
+			local okh, d = pcall(function() return game:HttpGet(BANNER_URL) end)
+			if okh and type(d) == "string" and #d > 500 then data = d end
+		end
+		if not data then error("sem banner") end
+		pcall(function() makefolder(DIR) end)
+		pcall(function() makefolder(DIR .. "/ui") end)
+		writefile(BANNER_CACHE, data)
+		return getcustomasset(BANNER_CACHE)
+	end)
+	if ok and type(asset) == "string" then return asset end
+	return nil
+end
 
 local function uiCopiarLog()
 	if not alive() then return end
@@ -679,7 +763,37 @@ end
 local function makeNyxUI(NyxLib, title)
 	pcall(function()
 		NyxLib.ConfigFolder = DIR .. "/ui"
-		NyxLib:Configure({ Notifications = { Position = "TopRight", Duration = 4 } })
+		NyxLib:Configure({
+			Theme = {
+				Background = Color3.fromRGB(4, 7, 11),
+				Surface = Color3.fromRGB(8, 13, 19),
+				Raised = Color3.fromRGB(12, 18, 26),
+				Element = Color3.fromRGB(16, 24, 33),
+				Hover = Color3.fromRGB(22, 33, 45),
+				Stroke = Color3.fromRGB(34, 50, 66),
+				Text = Color3.fromRGB(232, 240, 248),
+				SubText = Color3.fromRGB(150, 170, 188),
+				Muted = Color3.fromRGB(96, 116, 134),
+				Accent = ACCENT,
+				Accent2 = ACCENT,
+				Backdrop = false,
+				GlowPower = 0,
+			},
+			Font = "Montserrat",
+			Roundness = 1.0,
+			TextScale = 0.95,
+			AnimationSpeed = 1.0,
+			ReduceMotion = false,
+			Effects = false,
+			Presets = {
+				Smooth = { 9.5, 1 },
+				Glide = { 13, 1 },
+				Soft = { 8.5, 0.9 },
+				Fluid = { 12, 0.85 },
+				Snappy = { 16, 0.92 },
+			},
+			Notifications = { Position = "TopRight", Duration = 4, Look = "Compact", Timer = "Seconds" },
+		})
 	end)
 	local Win = NyxLib:CreateWindow({
 		Title = "OMNIX AUTO-FARM",
@@ -700,6 +814,13 @@ local function makeNyxUI(NyxLib, title)
 	})
 
 	local Farm = Win:AddTab({ Name = "Farm", Icon = "electricity", Description = "Raid Defense of the Earth: " .. MORPH_ALIEN .. " + Punch" })
+	local banner = getBannerAsset()
+	if banner then
+		pcall(function()
+			local SBan = Farm:AddSection({ Name = "", Icon = "image", Side = "Left" })
+			SBan:AddImage({ Image = banner, Height = 150, Corner = 8, Fit = "Crop" })
+		end)
+	end
 	local S_Auto = Farm:AddSection({ Name = "Auto-Farm", Icon = "play", Side = "Left" })
 	local S_Stats = Farm:AddSection({ Name = "Raid", Icon = "activity", Side = "Right" })
 	local S_Acoes = Farm:AddSection({ Name = "Acoes", Icon = "mouse-pointer-click", Side = "Left" })

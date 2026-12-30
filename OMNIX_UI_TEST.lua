@@ -1,13 +1,13 @@
--- // OMNIX_UI_TEST.lua v1.4 — TESTE VISUAL DA UI (sem farm, dados falsos)
--- v1.4: carregado do repo publico Havert157/omnix-loaders (repo de estudos segue privado).
---       Sem ilha dinamica. Blackout + azul do banner (#2EA8FF).
---       Banner: procura banner.* local (Downloads/Pictures) -> cache -> banner.jpg do repo publico.
+-- // OMNIX_UI_TEST.lua v1.5 — TESTE VISUAL DA UI (sem farm, dados falsos)
+-- v1.5: cor extraida do banner real (banner.jpg): azul dominante hue ~205 (paleta media #435764),
+--       acento vivo #347BAD (RGB 52,123,173) pra manter o matiz do banner com contraste no preto.
+--       Sem ilha dinamica. Blackout azulado. Banner: banner.jpg local (Downloads) -> cache -> repo publico.
 --       Nao gira a imagem. Nao toca em remotes. So visual.
 
 local NYX_URL = "https://raw.githubusercontent.com/tazasa/nyx-ui/main/Nyx_Library.lua"
 local LOADER_BASE = "https://raw.githubusercontent.com/Havert157/omnix-loaders/main/"
 local BANNER_URL = LOADER_BASE .. "banner.jpg"
-local ACCENT = Color3.fromRGB(46, 168, 255) -- azul predominante do banner
+local ACCENT = Color3.fromRGB(52, 123, 173) -- azul do banner (hue 205)
 
 local Players = game:GetService("Players")
 local LP = Players.LocalPlayer
@@ -22,12 +22,12 @@ pcall(function()
 	Nyx.ConfigFolder = "OMNIX_STUDY6/ui_test"
 	Nyx:Configure({
 		Theme = {
-			Background = Color3.fromRGB(4, 6, 10),
-			Surface = Color3.fromRGB(8, 11, 16),
-			Raised = Color3.fromRGB(12, 16, 22),
-			Element = Color3.fromRGB(16, 21, 28),
-			Hover = Color3.fromRGB(22, 30, 40),
-			Stroke = Color3.fromRGB(30, 42, 56),
+			Background = Color3.fromRGB(4, 7, 11),
+			Surface = Color3.fromRGB(8, 13, 19),
+			Raised = Color3.fromRGB(12, 18, 26),
+			Element = Color3.fromRGB(16, 24, 33),
+			Hover = Color3.fromRGB(22, 33, 45),
+			Stroke = Color3.fromRGB(34, 50, 66),
 			Text = Color3.fromRGB(232, 240, 248),
 			SubText = Color3.fromRGB(150, 170, 188),
 			Muted = Color3.fromRGB(96, 116, 134),
@@ -318,4 +318,4 @@ task.spawn(function()
 	end
 end)
 
-lastLine("[BOOT] TESTE DE UI v1.4 (blackout + azul banner, sem ilha)")
+lastLine("[BOOT] TESTE DE UI v1.5 (blackout + azul do banner #347BAD, sem ilha)")

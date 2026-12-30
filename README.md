@@ -17,20 +17,26 @@ Teste visual da UI (sem farm, dados falsos):
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Havert157/omnix-loaders/main/OMNIX_UI_TEST.lua"))()
 ```
 
+## UI
+
+- Tema blackout azulado (`Background #04070B`, cards `#080D13`..`#101821`).
+- Acento `#347BAD` (RGB 52,123,173): extraido do banner `banner.jpg` (hue dominante ~205, azul aco).
+- `Roundness 1.0`, `Font Montserrat`, sem glow/efeitos, animacao fluida (springs damping 1.0).
+- Sem Dynamic Island.
+- Banner no topo da aba Farm, sem girar.
+
 ## Banner
 
-O `OMNIX_UI_TEST.lua` procura a imagem nesta ordem:
+`banner.jpg` na raiz deste repo e o banner padrao (fallback publico). Ordem de busca:
 
 1. `/sdcard/Download/banner.jpg` (ou `.jpeg/.png/.webp`) - local, no celular
-2. qualquer `*banner*` imagem em `/sdcard/Download`, `/workspace/Downloads`, `/sdcard/Pictures`
+2. qualquer imagem `*banner*` em `/sdcard/Download`, `/workspace/Downloads`, `/sdcard/Pictures`
 3. maior imagem em `/sdcard/Download`
-4. cache `OMNIX_STUDY6/ui_test/banner.jpg`
-5. `banner.jpg` na raiz deste repo (fallback publico)
-
-Para trocar o banner de todo mundo: suba `banner.jpg` na raiz deste repo.
-A cor de acento padrao e `#2EA8FF` (RGB 46,168,255).
+4. cache `OMNIX_STUDY6/ui/banner.jpg` (farm) ou `OMNIX_STUDY6/ui_test/banner.jpg` (teste)
+5. `banner.jpg` deste repo
 
 ## Arquivos
 
-- `OMNIX_STUDY6.lua` - farm v7.7.2 (core + Nyx UI via adapter)
-- `OMNIX_UI_TEST.lua` - teste visual da UI v1.4 (sem remotes)
+- `OMNIX_STUDY6.lua` - farm v7.8.0 (core + Nyx UI blackout/azul, banner na aba Farm)
+- `OMNIX_UI_TEST.lua` - teste visual da UI v1.5 (sem remotes)
+- `banner.jpg` - banner (1309x736)
