@@ -1,7 +1,7 @@
 # omnix-loaders
 
 Loaders publicos do Omini-X (o repo de estudos `Havert157/FELIP-O-DO-GROSSO` e privado).
-Aqui ficam so os scripts que o Delta precisa baixar por `raw.githubusercontent.com`.
+Aqui ficam so os script que o Delta precisa baixar por `raw.githubusercontent.com`.
 
 ## Loadstrings (Delta Android)
 
@@ -9,12 +9,6 @@ Auto-farm completo (hub -> raid -> 3 rounds -> Return -> re-entra):
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Havert157/omnix-loaders/main/OMNIX_STUDY6.lua"))()
-```
-
-Teste visual da UI (sem farm, dados falsos):
-
-```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Havert157/omnix-loaders/main/OMNIX_UI_TEST.lua"))()
 ```
 
 ## UI
@@ -38,5 +32,4 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Havert157/omnix-loade
 ## Arquivos
 
 - `OMNIX_STUDY6.lua` - farm v7.9.0 (core + Nyx UI, banner como plano de fundo, abas Farm/Morph/Heal/Quest/Raid/Logs/Ajustes, AUTO OFF funcional)
-- `OMNIX_UI_TEST.lua` - teste visual da UI v1.6 (sem remotes)
 - `banner.jpg` - banner (1309x736)
