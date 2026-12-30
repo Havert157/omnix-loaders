@@ -23,7 +23,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Havert157/omnix-loade
 - Acento `#347BAD` (RGB 52,123,173): extraido do banner `banner.jpg` (hue dominante ~205, azul aco).
 - `Roundness 1.0`, `Font Montserrat`, sem glow/efeitos, animacao fluida (springs damping 1.0).
 - Sem Dynamic Island.
-- Banner no topo da aba Farm, sem girar.
+- Banner como plano de fundo da janela (atras de rail/conteudo translucidos), sem girar.
 
 ## Banner
 
@@ -37,6 +37,6 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/Havert157/omnix-loade
 
 ## Arquivos
 
-- `OMNIX_STUDY6.lua` - farm v7.8.0 (core + Nyx UI blackout/azul, banner na aba Farm)
-- `OMNIX_UI_TEST.lua` - teste visual da UI v1.5 (sem remotes)
+- `OMNIX_STUDY6.lua` - farm v7.9.0 (core + Nyx UI, banner como plano de fundo, abas Farm/Morph/Heal/Quest/Raid/Logs/Ajustes, AUTO OFF funcional)
+- `OMNIX_UI_TEST.lua` - teste visual da UI v1.6 (sem remotes)
 - `banner.jpg` - banner (1309x736)

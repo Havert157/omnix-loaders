@@ -1,8 +1,7 @@
--- // OMNIX_UI_TEST.lua v1.5 — TESTE VISUAL DA UI (sem farm, dados falsos)
--- v1.5: cor extraida do banner real (banner.jpg): azul dominante hue ~205 (paleta media #435764),
---       acento vivo #347BAD (RGB 52,123,173) pra manter o matiz do banner com contraste no preto.
---       Sem ilha dinamica. Blackout azulado. Banner: banner.jpg local (Downloads) -> cache -> repo publico.
---       Nao gira a imagem. Nao toca em remotes. So visual.
+-- // OMNIX_UI_TEST.lua v1.6 — TESTE VISUAL DA UI (sem farm, dados falsos)
+-- v1.6: banner como PLANO DE FUNDO da janela (nao mais card no topo), abas Morph/Heal/Quest/Raid de preview,
+--       AUTO OFF visual no teste. Acento #347BAD extraido do banner (hue 205). Sem ilha/Giro.
+--       Nao toca em remotes. So visual.
 
 local NYX_URL = "https://raw.githubusercontent.com/tazasa/nyx-ui/main/Nyx_Library.lua"
 local LOADER_BASE = "https://raw.githubusercontent.com/Havert157/omnix-loaders/main/"
@@ -164,17 +163,62 @@ end
 
 local Farm = Win:AddTab({ Name = "Farm", Icon = "electricity", Description = "raid farm - teste visual" })
 
+local function applyBannerBackground(win, asset)
+	if not asset or not win or not win.Gui then return false end
+	local ok = pcall(function()
+		local rootWin = win.Gui:FindFirstChild("Window", true)
+		local body = rootWin and rootWin:FindFirstChild("Body", true)
+		if not body then return end
+		local old = body:FindFirstChild("OMNIX_BannerBg")
+		if old then old:Destroy() end
+		for _, c in ipairs(body:GetChildren()) do
+			if c.Name == "Backdrop" or c:IsA("CanvasGroup") then c.Visible = false end
+			if c:IsA("Frame") and c.Parent == body and c.BackgroundTransparency >= 0.25 and c.BackgroundTransparency <= 0.35 then
+				c.BackgroundTransparency = 0.58
+			end
+		end
+		local holder = Instance.new("Frame")
+		holder.Name = "OMNIX_BannerBg"
+		holder.Size = UDim2.fromScale(1, 1)
+		holder.BackgroundTransparency = 1
+		holder.ZIndex = 0
+		holder.ClipsDescendants = true
+		holder.Parent = body
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 16)
+		corner.Parent = holder
+		local img = Instance.new("ImageLabel")
+		img.Name = "BannerImage"
+		img.Size = UDim2.fromScale(1, 1)
+		img.BackgroundTransparency = 1
+		img.Image = asset
+		img.ScaleType = Enum.ScaleType.Crop
+		img.ImageTransparency = 0.08
+		img.ZIndex = 0
+		img.Parent = holder
+		local shade = Instance.new("Frame")
+		shade.Name = "BannerShade"
+		shade.Size = UDim2.fromScale(1, 1)
+		shade.BackgroundColor3 = Color3.fromRGB(4, 7, 11)
+		shade.BackgroundTransparency = 0.5
+		shade.BorderSizePixel = 0
+		shade.ZIndex = 0
+		shade.Parent = holder
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.55, 0.45),
+			NumberSequenceKeypoint.new(1, 0.68),
+		})
+		grad.Parent = shade
+	end)
+	return ok
+end
+
 local asset = bannerAsset()
 if asset then
-	pcall(function()
-		local SBan = Farm:AddSection({ Name = "", Icon = "image", Side = "Left" })
-		SBan:AddImage({ Image = asset, Height = 150, Corner = 8, Fit = "Crop" })
-	end)
-else
-	pcall(function()
-		local SBan = Farm:AddSection({ Name = "Banner", Icon = "image", Side = "Left" })
-		SBan:AddLabel("Sem banner.jpg (salve a imagem em /sdcard/Download/banner.jpg)")
-	end)
+	applyBannerBackground(Win, asset)
 end
 
 local S_Auto = Farm:AddSection({ Name = "Auto-Farm", Icon = "play", Side = "Left" })
@@ -233,6 +277,45 @@ end})
 S_Acoes:AddButton({ Name = "COPIAR ULTIMA RAID", Callback = function()
 	Nyx:Notify({ Title = "Sem raid salva", Content = "teste de UI nao salva arquivo", Type = "warning" })
 end})
+
+-- preview das abas extras (so visual: botoes mostram notificacao de teste)
+local function mockTab(name, icon, desc, sections)
+	local tab = Win:AddTab({ Name = name, Icon = icon, Description = desc })
+	for i, sec in ipairs(sections) do
+		local s2 = tab:AddSection({ Name = sec[1], Icon = sec[2], Side = (i % 2 == 1) and "Left" or "Right" })
+		for _, el in ipairs(sec[3]) do
+			if el[1] == "button" then
+				s2:AddButton({ Name = el[2], Callback = function()
+					Nyx:Notify({ Title = el[2], Content = "teste visual (" .. name .. ")", Type = "info" })
+				end })
+			elseif el[1] == "toggle" then
+				s2:AddToggle({ Name = el[2], Default = false, Callback = function(on)
+					Nyx:Notify({ Title = el[2], Content = on and "ON" or "OFF", Type = "info" })
+				end })
+			elseif el[1] == "dropdown" then
+				s2:AddDropdown({ Name = el[2], Options = el[3], Default = el[3][1] })
+			elseif el[1] == "slider" then
+				s2:AddSlider({ Name = el[2], Min = 10, Max = 90, Default = 45, Increment = 5, Suffix = "%" })
+			end
+		end
+	end
+end
+mockTab("Morph", "users", "Watch / alien / Master Control", {
+	{ "Watch", "refresh-cw", { {"dropdown", "Alien", { "xrl8", "diamond", "heatblast", "fourarms", "greymatter" }}, {"button", "MORPH (AlienMorph)"}, {"button", "UNMORPH (AlienUnMorph)"}, {"button", "PEDIR ALIEN (fila)"} } },
+	{ "Master Control", "shield", { {"toggle", "Master Control"}, {"button", "Atualizar lista de aliens"}, {"button", "Mostrar alien atual"} } },
+})
+mockTab("Heal", "heart", "Cura manual + auto-heal", {
+	{ "Cura", "heart", { {"dropdown", "Skill de cura", { "Shield", "SoulSiphon", "PrimordialLightSword", "ChromaticDrain", "AtmosphericAbsorption_WH", "RootedInferno", "SwampField" }}, {"button", "CAST HEAL"} } },
+	{ "Auto-Heal", "activity", { {"toggle", "Auto curar"}, {"slider", "Curar abaixo de"}, {"button", "Mostrar HP/status"} } },
+})
+mockTab("Quest", "list-checks", "Quests (UIManager)", {
+	{ "Quests", "list-checks", { {"dropdown", "QuestId", { "Quest_1", "Quest_2", "Quest_3" }}, {"button", "SYNC"}, {"button", "READY"}, {"button", "ACCEPT"}, {"button", "TRACK ON"}, {"button", "TRACK OFF"}, {"button", "CLAIM"}, {"button", "ABANDON"}, {"button", "TALK"} } },
+	{ "Lista", "refresh-cw", { {"button", "Recarregar quests"} } },
+})
+mockTab("Raid", "swords", "Sessao de raid / boss / prompt (manual)", {
+	{ "Raid / Sessao", "swords", { {"dropdown", "MissionKey", { "Drones_1", "Drones_2", "Animal_1", "Malware", "Vilgax_AF" }}, {"button", "Escolha LOCAL"}, {"button", "Escolha PUBLICO"}, {"button", "Cancelar sessao"}, {"button", "Iniciar (public)"}, {"button", "HostStart"} } },
+	{ "Boss / Prompt", "crosshair", { {"button", "Mostrar boss atual"}, {"button", "Hold ultimo prompt"}, {"button", "Recarregar missions"} } },
+})
 
 local LogsTab = Win:AddTab({ Name = "Logs", Icon = "file-text" })
 local S_Log = LogsTab:AddSection({ Name = "Ultimo evento", Icon = "terminal", Side = "Left" })
@@ -318,4 +401,4 @@ task.spawn(function()
 	end
 end)
 
-lastLine("[BOOT] TESTE DE UI v1.5 (blackout + azul do banner #347BAD, sem ilha)")
+lastLine("[BOOT] TESTE DE UI v1.6 (banner no fundo da janela + abas Morph/Heal/Quest/Raid)")

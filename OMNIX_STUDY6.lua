@@ -1,4 +1,4 @@
--- // OMNIX_STUDY6.lua v7.8.0 (UI blackout + azul do banner #347BAD + banner no topo da aba Farm)
+-- // OMNIX_STUDY6.lua v7.9.0 (banner como plano de fundo da UI + abas Morph/Heal/Quest/Raid + AUTO OFF corrigido)
 -- AUTO-FARM da raid Drones_1 (Defense of the Earth) sem nenhuma acao manual:
 --   1) HUB: entra sozinho (Camper -> Aceitar -> Local -> HostStart) e agenda
 --      auto-exec no proximo servidor via queue_on_teleport (run.lua local/URL).
@@ -24,7 +24,7 @@
 --      (tema, configs). Nucleo fala so com o adapter UI.* -> trocar a lib de UI
 --      nao mexe no farm. Fallback: painel local se o Nyx nao carregar.
 
-local VERSION = "7.8.0"
+local VERSION = "7.9.0"
 local DIR = "OMNIX_STUDY6"
 local LOGFILE = DIR .. "/log.txt"
 local LOGS_DIR = DIR .. "/logs"
@@ -65,6 +65,7 @@ local lastPromptRef = nil
 local lastClipCount = -1
 local lastState = ""
 local entryBusy = false
+local entryManual = false
 local runEntry -- forward
 local onEndMissionShow -- forward
 local voteReturn -- forward
@@ -599,6 +600,258 @@ local function getBannerAsset()
 	return nil
 end
 
+-- coloca o banner como plano de fundo real da janela Nyx (atras de tudo, sem girar)
+local function applyBannerBackground(win, asset)
+	if not asset or not win or not win.Gui then return false end
+	local ok = pcall(function()
+		local rootWin = win.Gui:FindFirstChild("Window", true)
+		local body = rootWin and rootWin:FindFirstChild("Body", true)
+		if not body then return end
+		local old = body:FindFirstChild("OMNIX_BannerBg")
+		if old then old:Destroy() end
+		for _, c in ipairs(body:GetChildren()) do
+			if c.Name == "Backdrop" or c:IsA("CanvasGroup") then c.Visible = false end
+			-- rail (sidebar) e content (paginas) ficam translucidos pra deixar o banner aparecer
+			if c:IsA("Frame") and c.Parent == body and c.BackgroundTransparency >= 0.25 and c.BackgroundTransparency <= 0.35 then
+				c.BackgroundTransparency = 0.58
+			end
+		end
+		local holder = Instance.new("Frame")
+		holder.Name = "OMNIX_BannerBg"
+		holder.Size = UDim2.fromScale(1, 1)
+		holder.BackgroundTransparency = 1
+		holder.ZIndex = 0
+		holder.ClipsDescendants = true
+		holder.Parent = body
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 16)
+		corner.Parent = holder
+		local img = Instance.new("ImageLabel")
+		img.Name = "BannerImage"
+		img.Size = UDim2.fromScale(1, 1)
+		img.BackgroundTransparency = 1
+		img.Image = asset
+		img.ScaleType = Enum.ScaleType.Crop
+		img.ImageTransparency = 0.08
+		img.ZIndex = 0
+		img.Parent = holder
+		local shade = Instance.new("Frame")
+		shade.Name = "BannerShade"
+		shade.Size = UDim2.fromScale(1, 1)
+		shade.BackgroundColor3 = Color3.fromRGB(4, 7, 11)
+		shade.BackgroundTransparency = 0.5
+		shade.BorderSizePixel = 0
+		shade.ZIndex = 0
+		shade.Parent = holder
+		local grad = Instance.new("UIGradient")
+		grad.Rotation = 90
+		grad.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.15),
+			NumberSequenceKeypoint.new(0.55, 0.45),
+			NumberSequenceKeypoint.new(1, 0.68),
+		})
+		grad.Parent = shade
+	end)
+	return ok
+end
+
+-- ===== extras manuais: Morph, Heal, Quest, Raid/Boss, Prompt =====
+local Manual = {
+	autoHeal = false, healFrac = 0.45, healSkill = "Shield", lastHealAt = 0,
+	alien = "", quest = "", mission = "", boss = nil, lastPrompt = nil,
+}
+local HEAL_PATHS = {
+	Shield = "AliensPowerRemotes.greymatter.Shield",
+	SoulSiphon = "GrimoiresPowerRemotes.Dark_Grimoire.Grimoire_SoulSiphon",
+	PrimordialLightSword = "SwordsPowerRemotes.Specific_Attacks.Primordial_Light_Sword",
+	ChromaticDrain = "AliensPowerRemotes.chromastone.Chromatic_Drain",
+	AtmosphericAbsorption_WH = "AliensPowerRemotes.waterhazard.Atmospheric_Absorption",
+	RootedInferno = "AliensPowerRemotes.swampfire.Rooted_Inferno",
+	SwampField = "AliensPowerRemotes.swampfire.Swamp_Field",
+}
+local HEAL_NAMES = {"Shield","SoulSiphon","PrimordialLightSword","ChromaticDrain","AtmosphericAbsorption_WH","RootedInferno","SwampField"}
+
+local function safeRequirePath(path)
+	local inst = gp(RS, path)
+	if not inst then return nil end
+	local ok, res = pcall(require, inst)
+	if ok then return res end
+	return nil
+end
+
+local function listAliens()
+	local out, seen = {}, {}
+	local function add(n)
+		n = tostring(n or "")
+		if n ~= "" and not seen[n] then seen[n] = true; out[#out + 1] = n end
+	end
+	local af = gp(LP, "atributos.Aliens")
+	if af then for _, c in ipairs(af:GetChildren()) do add(c.Name) end end
+	if #out == 0 then
+		local rsA = RS:FindFirstChild("Aliens")
+		if rsA then
+			for _, folder in ipairs(rsA:GetChildren()) do
+				if folder:IsA("Folder") then
+					for _, a in ipairs(folder:GetChildren()) do add(a.Name) end
+				end
+			end
+		end
+	end
+	if #out == 0 then
+		for _, n in ipairs({"xrl8","diamond","heatblast","ripjaws","wildmutt","fourarms","greymatter"}) do add(n) end
+	end
+	table.sort(out)
+	return out
+end
+
+local function listMissions()
+	local list = safeRequirePath("Modules.MissionFunction.MissionsList")
+	local keys = {}
+	if type(list) == "table" then
+		for k, v in pairs(list) do
+			if type(v) == "table" then keys[#keys + 1] = tostring(v.Mission_Table_Name or k) end
+		end
+	end
+	if #keys == 0 then
+		for _, n in ipairs({"Drones_1","Drones_2","Animal_1","Limaxes_1","Beetle_1","Terror_Florest_1","Vilgax_Attack_1","Knights_1","Dna_Aliens_1","Malware","Vilgax_AF","Zombie_Girls","Deja_Vu","Ultimate_Sacrifice"}) do keys[#keys + 1] = n end
+	end
+	table.sort(keys)
+	return keys
+end
+
+local function listQuests()
+	local ql = safeRequirePath("Modules.MissionFunction.Quests.QuestList")
+	local ids = {}
+	if type(ql) == "table" then
+		for k, v in pairs(ql) do
+			if type(v) == "table" then ids[#ids + 1] = tostring(v.Id or k) end
+		end
+	end
+	table.sort(ids)
+	if #ids == 0 then ids[1] = "(sem quests carregadas)" end
+	return ids
+end
+
+local function manualLog(tag, msg, kind)
+	log(tag, msg)
+	if UI.notify then UI.notify(tag, msg, kind or "info") end
+end
+
+local function manualMorph(name)
+	name = tostring(name or "")
+	if name == "" then manualLog("MORPH", "selecione um alien primeiro", "warning"); return end
+	local m = getMorph()
+	if not m then manualLog("MORPH", "remote AlienMorph ausente", "warning"); return end
+	Manual.alien = name
+	task.spawn(function()
+		local ok, ret = pcall(function() return m:InvokeServer(name, 0.3) end)
+		manualLog("MORPH", "Morph " .. name .. " -> ok=" .. tostring(ok) .. " ret=" .. short(ret, 80), ok and "success" or "warning")
+	end)
+end
+
+local function manualUnmorph()
+	local un = getUnmorph()
+	if not un then manualLog("UNMORPH", "remote AlienUnMorph ausente", "warning"); return end
+	task.spawn(function()
+		local ok, ret = pcall(function() return un:InvokeServer() end)
+		manualLog("UNMORPH", "UnMorph -> ok=" .. tostring(ok) .. " ret=" .. short(ret, 80), (ok and ret ~= false) and "success" or "warning")
+	end)
+end
+
+local function manualQueueMorph(name)
+	name = tostring(name or "")
+	if name == "" then return end
+	local r = gp(RS, "Remotes.Character.Morph.PedirAlien")
+	if not r then manualLog("MORPH", "remote PedirAlien ausente", "warning"); return end
+	local ok = pcall(function() r:Fire(name) end)
+	manualLog("MORPH", "PedirAlien " .. name .. " -> " .. tostring(ok), ok and "success" or "warning")
+end
+
+local function manualMasterControl(on)
+	local r = gp(RS, "Remotes.ClassUtils.Ominitrix.Power_MasterControl")
+	if not r then manualLog("MC", "remote Power_MasterControl ausente", "warning"); return end
+	task.spawn(function()
+		local ok, ret = pcall(function() return r:InvokeServer(on == true) end)
+		manualLog("MC", "MasterControl=" .. tostring(on == true) .. " -> ok=" .. tostring(ok) .. " ret=" .. short(ret, 60), ok and "success" or "warning")
+	end)
+end
+
+local function manualCastHeal(name, silent)
+	name = tostring(name or Manual.healSkill or "Shield")
+	Manual.healSkill = name
+	local path = HEAL_PATHS[name]
+	local r = path and gp(RS, path)
+	if not r then
+		if not silent then manualLog("HEAL", "remote de cura ausente: " .. safe(name), "warning") end
+		return false
+	end
+	local ok, ret = pcall(function() return r:InvokeServer() end)
+	if not silent or not ok then
+		manualLog("HEAL", name .. " -> ok=" .. tostring(ok) .. " ret=" .. short(ret, 60), ok and "success" or "warning")
+	end
+	return ok
+end
+
+local function manualUiSend(category, action, ...)
+	local r = gp(RS, "Remotes.UIManager." .. category)
+	if not r then manualLog("UI", "remote UIManager." .. category .. " ausente", "warning"); return end
+	local args = {...}
+	local ok = pcall(function() r:FireServer(action, table.unpack(args)) end)
+	manualLog("UI", category .. "." .. tostring(action) .. " -> " .. tostring(ok), ok and "success" or "warning")
+end
+
+local function manualMission(method, key, mode)
+	local r = gp(RS, "Remotes.UI.Mission_Session")
+	if not r then manualLog("RAID", "remote Mission_Session ausente", "warning"); return end
+	key = tostring(key or Manual.mission or "")
+	if key == "" then manualLog("RAID", "selecione uma raid", "warning"); return end
+	Manual.mission = key
+	local ok
+	if method == "Escolha" then
+		ok = pcall(function() r:FireServer("Escolha", key, mode or "Local") end)
+	else
+		ok = pcall(function() r:FireServer("Iniciar", key) end)
+	end
+	manualLog("RAID", "Mission_Session " .. method .. " " .. key .. (mode and (" " .. mode) or "") .. " -> " .. tostring(ok), ok and "success" or "warning")
+end
+
+local function manualHostStart(key)
+	local hs = gp(RS, "Remotes.UI.Mission_HostStart")
+	if not hs then manualLog("RAID", "remote Mission_HostStart ausente", "warning"); return end
+	key = tostring(key or Manual.mission or "")
+	if key == "" then manualLog("RAID", "selecione uma raid", "warning"); return end
+	Manual.mission = key
+	writePhase("raid")
+	local ok = pcall(function() hs:FireServer(key) end)
+	manualLog("RAID", "HostStart " .. key .. " -> " .. tostring(ok), ok and "success" or "warning")
+end
+
+local function manualHoldPrompt()
+	local p = Manual.lastPrompt
+	if not p then manualLog("PROMPT", "nenhum prompt visivel ainda", "warning"); return end
+	task.spawn(function()
+		pcall(function() p:InputHoldBegin() end)
+		task.wait((p.HoldDuration or 0) + 0.08)
+		pcall(function() p:InputHoldEnd() end)
+		manualLog("PROMPT", "hold " .. safe(p.Name) .. " -> enviado", "success")
+	end)
+end
+
+local function startManualLoops()
+	task.spawn(function()
+		while alive() do
+			task.wait(0.4)
+			if Manual.autoHeal and os.clock() - Manual.lastHealAt > 1.2 then
+				local h = hum()
+				if h and h.Health > 0 and h.MaxHealth > 0 and (h.Health / h.MaxHealth) <= Manual.healFrac then
+					Manual.lastHealAt = os.clock()
+					manualCastHeal(Manual.healSkill, true)
+				end
+			end
+		end
+	end)
+end
+
 local function uiCopiarLog()
 	if not alive() then return end
 	local txt, n = tailText()
@@ -644,7 +897,7 @@ local function uiNovaEntrada()
 	STEP_N = 0
 	log("BTN", "NOVA ENTRADA: iniciando rotina...")
 	task.spawn(function()
-		doEntryWithRetry(3)
+		doEntryWithRetry(3, true)
 	end)
 end
 
@@ -812,15 +1065,12 @@ local function makeNyxUI(NyxLib, title)
 		TopBar = "Classic",
 		KeybindList = true,
 	})
+	pcall(function()
+		local banner = getBannerAsset()
+		if banner then applyBannerBackground(Win, banner) end
+	end)
 
 	local Farm = Win:AddTab({ Name = "Farm", Icon = "electricity", Description = "Raid Defense of the Earth: " .. MORPH_ALIEN .. " + Punch" })
-	local banner = getBannerAsset()
-	if banner then
-		pcall(function()
-			local SBan = Farm:AddSection({ Name = "", Icon = "image", Side = "Left" })
-			SBan:AddImage({ Image = banner, Height = 150, Corner = 8, Fit = "Crop" })
-		end)
-	end
 	local S_Auto = Farm:AddSection({ Name = "Auto-Farm", Icon = "play", Side = "Left" })
 	local S_Stats = Farm:AddSection({ Name = "Raid", Icon = "activity", Side = "Right" })
 	local S_Acoes = Farm:AddSection({ Name = "Acoes", Icon = "mouse-pointer-click", Side = "Left" })
@@ -837,6 +1087,10 @@ local function makeNyxUI(NyxLib, title)
 			on = (on == true)
 			writeAuto(on)
 			log("BTN", "auto repetir raids = " .. (on and "ON" or "OFF"))
+			if not on and entryBusy then
+				log("AUTO", "AUTO OFF durante a entrada -> cancelando a entrada em andamento")
+				if UI.setStatus then UI.setStatus("AUTO OFF: cancelando entrada...") end
+			end
 		end,
 	})
 	local LStatus = S_Auto:AddLabel("Iniciando...")
@@ -854,6 +1108,106 @@ local function makeNyxUI(NyxLib, title)
 	S_Acoes:AddButton({ Name = "NOVA ENTRADA (hub)", Callback = function() uiNovaEntrada() end })
 	S_Acoes:AddButton({ Name = "COPIAR LOG", Callback = function() uiCopiarLog() end })
 	S_Acoes:AddButton({ Name = "COPIAR ULTIMA RAID", Callback = function() uiCopiarUltima() end })
+
+	-- ===== aba Morph (Watch / alien / Master Control) =====
+	local MorphTab = Win:AddTab({ Name = "Morph", Icon = "users", Description = "Watch / alien / Master Control" })
+	local S_Morph = MorphTab:AddSection({ Name = "Watch", Icon = "refresh-cw", Side = "Left" })
+	local alienOpts = listAliens()
+	if #alienOpts == 0 then alienOpts = { MORPH_ALIEN } end
+	local alienDefault = (Manual.alien ~= "" and Manual.alien) or alienOpts[1]
+	local DDAlien = S_Morph:AddDropdown({
+		Name = "Alien", Options = alienOpts, Default = alienDefault, Flag = "manual_alien",
+		Callback = function(v) Manual.alien = v end,
+	})
+	Manual.alien = alienDefault
+	S_Morph:AddButton({ Name = "MORPH (AlienMorph)", Callback = function()
+		manualMorph((DDAlien and DDAlien:Get()) or Manual.alien)
+	end })
+	S_Morph:AddButton({ Name = "UNMORPH (AlienUnMorph)", Callback = function() manualUnmorph() end })
+	S_Morph:AddButton({ Name = "PEDIR ALIEN (fila)", Callback = function()
+		manualQueueMorph((DDAlien and DDAlien:Get()) or Manual.alien)
+	end })
+	local S_MC = MorphTab:AddSection({ Name = "Master Control", Icon = "shield", Side = "Right" })
+	S_MC:AddToggle({ Name = "Master Control", Default = false, Flag = "manual_mc", Callback = function(on) manualMasterControl(on) end })
+	S_MC:AddButton({ Name = "Atualizar lista de aliens", Callback = function()
+		local opts = listAliens()
+		if #opts > 0 and DDAlien then pcall(function() DDAlien:Refresh(opts, true) end) end
+		manualLog("MORPH", "aliens=" .. tostring(#opts) .. " | atual=" .. safe(getAlien()), "info")
+	end })
+	S_MC:AddButton({ Name = "Mostrar alien atual", Callback = function()
+		manualLog("MORPH", "alien=" .. safe(getAlien()) .. " bat=" .. safe(getBattery()) .. " lv=" .. safe(gv(gp(LP, "leaderstats.Level"))), "info")
+	end })
+
+	-- ===== aba Heal =====
+	local HealTab = Win:AddTab({ Name = "Heal", Icon = "heart", Description = "Cura manual + auto-heal" })
+	local S_Heal = HealTab:AddSection({ Name = "Cura", Icon = "heart", Side = "Left" })
+	local DDHeal = S_Heal:AddDropdown({
+		Name = "Skill de cura", Options = HEAL_NAMES, Default = Manual.healSkill, Flag = "manual_heal",
+		Callback = function(v) Manual.healSkill = v end,
+	})
+	S_Heal:AddButton({ Name = "CAST HEAL", Callback = function()
+		manualCastHeal((DDHeal and DDHeal:Get()) or Manual.healSkill)
+	end })
+	local S_AutoHeal = HealTab:AddSection({ Name = "Auto-Heal", Icon = "activity", Side = "Right" })
+	S_AutoHeal:AddToggle({ Name = "Auto curar", Default = false, Flag = "manual_autoheal",
+		Tooltip = "Usa a skill escolhida quando o HP cair abaixo do limite",
+		Callback = function(on) Manual.autoHeal = (on == true) end })
+	S_AutoHeal:AddSlider({ Name = "Curar abaixo de", Min = 10, Max = 90, Default = math.floor(Manual.healFrac * 100), Increment = 5, Suffix = "%",
+		Callback = function(v) Manual.healFrac = (tonumber(v) or 45) / 100 end })
+	S_AutoHeal:AddButton({ Name = "Mostrar HP/status", Callback = function()
+		local h = hum()
+		manualLog("HEAL", "HP=" .. (h and string.format("%.0f/%.0f", h.Health, h.MaxHealth) or "?") .. " alien=" .. safe(getAlien()) .. " bat=" .. safe(getBattery()), "info")
+	end })
+
+	-- ===== aba Quest =====
+	local QuestTab = Win:AddTab({ Name = "Quest", Icon = "list-checks", Description = "Quests (UIManager)" })
+	local S_Quest = QuestTab:AddSection({ Name = "Quests", Icon = "list-checks", Side = "Left" })
+	local questOpts = listQuests()
+	local DDQuest = S_Quest:AddDropdown({
+		Name = "QuestId", Options = questOpts, Default = questOpts[1], Flag = "manual_quest",
+		Callback = function(v) Manual.quest = v end,
+	})
+	Manual.quest = questOpts[1] or ""
+	local function qid() return (DDQuest and DDQuest:Get()) or Manual.quest end
+	S_Quest:AddButton({ Name = "SYNC", Callback = function() manualUiSend("Quests", "Sync") end })
+	S_Quest:AddButton({ Name = "READY", Callback = function() manualUiSend("Quests", "Ready") end })
+	S_Quest:AddButton({ Name = "ACCEPT", Callback = function() manualUiSend("Quests", "Accept", qid()) end })
+	S_Quest:AddButton({ Name = "TRACK ON", Callback = function() manualUiSend("Quests", "Track", qid(), true) end })
+	S_Quest:AddButton({ Name = "TRACK OFF", Callback = function() manualUiSend("Quests", "Track", qid(), false) end })
+	S_Quest:AddButton({ Name = "CLAIM", Callback = function() manualUiSend("Quests", "Claim", qid()) end })
+	S_Quest:AddButton({ Name = "ABANDON", Callback = function() manualUiSend("Quests", "Abandon", qid()) end })
+	S_Quest:AddButton({ Name = "TALK", Callback = function() manualUiSend("Quests", "Talk", qid()) end })
+	local S_Quest2 = QuestTab:AddSection({ Name = "Lista", Icon = "refresh-cw", Side = "Right" })
+	S_Quest2:AddButton({ Name = "Recarregar quests", Callback = function()
+		local opts = listQuests()
+		if DDQuest then pcall(function() DDQuest:Refresh(opts, true) end) end
+		manualLog("QUEST", "quests=" .. tostring(#opts), "info")
+	end })
+
+	-- ===== aba Raid (manual / boss / prompt) =====
+	local RaidTab = Win:AddTab({ Name = "Raid", Icon = "swords", Description = "Sessao de raid / boss / prompt (manual)" })
+	local S_Raid = RaidTab:AddSection({ Name = "Raid / Sessao", Icon = "swords", Side = "Left" })
+	local missionOpts = listMissions()
+	local missionDefault = (Manual.mission ~= "" and Manual.mission) or "Drones_1"
+	local DDMission = S_Raid:AddDropdown({
+		Name = "MissionKey", Options = missionOpts, Default = missionDefault, Flag = "manual_mission",
+		Callback = function(v) Manual.mission = v end,
+	})
+	Manual.mission = missionDefault
+	local function mid() return (DDMission and DDMission:Get()) or Manual.mission end
+	S_Raid:AddButton({ Name = "Escolha LOCAL", Callback = function() manualMission("Escolha", mid(), "Local") end })
+	S_Raid:AddButton({ Name = "Escolha PUBLICO", Callback = function() manualMission("Escolha", mid(), "Publico") end })
+	S_Raid:AddButton({ Name = "Cancelar sessao", Callback = function() manualMission("Escolha", mid(), "Cancelar") end })
+	S_Raid:AddButton({ Name = "Iniciar (public)", Callback = function() manualMission("Iniciar", mid()) end })
+	S_Raid:AddButton({ Name = "HostStart", Callback = function() manualHostStart(mid()) end })
+	local S_Boss = RaidTab:AddSection({ Name = "Boss / Prompt", Icon = "crosshair", Side = "Right" })
+	S_Boss:AddButton({ Name = "Mostrar boss atual", Callback = function() manualLog("BOSS", "Boss=" .. safe(Manual.boss), "info") end })
+	S_Boss:AddButton({ Name = "Hold ultimo prompt", Callback = function() manualHoldPrompt() end })
+	S_Boss:AddButton({ Name = "Recarregar missions", Callback = function()
+		local opts = listMissions()
+		if DDMission then pcall(function() DDMission:Refresh(opts, true) end) end
+		manualLog("RAID", "missions=" .. tostring(#opts), "info")
+	end })
 
 	local LogsTab = Win:AddTab({ Name = "Logs", Icon = "file-text" })
 	local S_Log = LogsTab:AddSection({ Name = "Ultimo evento", Icon = "terminal", Side = "Left" })
@@ -1588,6 +1942,7 @@ local function hookEverything()
 					line = table.concat(parts, " | ")
 				end
 				log("EVT[" .. tag .. "]", line)
+				if tag == "Bind_Boss" then Manual.boss = args[1] end
 				if tag == "EndMission" and safe(args[1]) == "Show" and onEndMissionShow then
 					onEndMissionShow(args[2])
 				end
@@ -1623,6 +1978,7 @@ local function hookEverything()
 	end
 	PPS.PromptShown:Connect(function(p)
 		if not alive() then return end
+		Manual.lastPrompt = p
 		log("PROMPT_EVT", "Shown " .. safe(p.Name) .. " action=" .. safe(p.ActionText) .. " path=" .. safe(p:GetFullName()))
 	end)
 	PPS.PromptTriggered:Connect(function(p)
@@ -1668,6 +2024,10 @@ end
 -- ===== rotina de entrada (roda so em phase=idle) =====
 runEntry = function()
 	local entryOk = false
+	if not entryManual and not readAuto() then
+		log("AUTO", "entrada cancelada: AUTO repetir raids esta OFF")
+		return false
+	end
 	if game.PlaceId ~= MAIN_PLACE then
 		log("ENTRY", "BLOQUEADO: fora do hub (place " .. tostring(game.PlaceId) .. ") - rotina de entrada cancelada")
 		return false
@@ -1704,6 +2064,7 @@ runEntry = function()
 	end)
 
 	step("auto-aceitar dialogo", function()
+		if not entryManual and not readAuto() then error("AUTO OFF durante entrada") end
 		local t0 = os.clock()
 		while #DialoguePages == 0 and os.clock() - t0 < 8 do task.wait(0.4) end
 		if #DialoguePages == 0 then error("dialogo nao abriu") end
@@ -1723,6 +2084,7 @@ runEntry = function()
 	end)
 
 	step("preparar auto-exec pos-teleport", function()
+		if not entryManual and not readAuto() then error("AUTO OFF durante entrada") end
 		cacheRunLua()
 		registerQueue()
 		syncClipboard(true)
@@ -1730,6 +2092,7 @@ runEntry = function()
 	end)
 
 	step("HostStart (iniciar raid local)", function()
+		if not entryManual and not readAuto() then error("AUTO OFF durante entrada") end
 		local key = missionKey or "Drones_1"
 		local hs = gp(RS, "Remotes.UI.Mission_HostStart")
 		if not hs then error("Mission_HostStart nao existe") end
@@ -1778,13 +2141,18 @@ end
 
 -- entrada com retry: se o dialogo do Camper nao abrir, HostStart falhar ou
 -- nao teleportar, tenta a rotina de novo em vez de ficar parado no hub.
-doEntryWithRetry = function(maxTries)
+doEntryWithRetry = function(maxTries, manual)
 	if entryBusy then return false end
 	if game.PlaceId ~= MAIN_PLACE then return false end
 	entryBusy = true
+	entryManual = (manual == true)
 	maxTries = maxTries or 4
 	for attempt = 1, maxTries do
 		if not alive() or game.PlaceId ~= MAIN_PLACE then break end
+		if not entryManual and not readAuto() then
+			log("AUTO", "entrada cancelada antes da tentativa " .. attempt .. ": AUTO OFF")
+			break
+		end
 		DialoguePages = {}
 		MissionEvents = {}
 		answeredSession = false
@@ -1795,13 +2163,19 @@ doEntryWithRetry = function(maxTries)
 		local ok, res = pcall(runEntry)
 		if game.PlaceId ~= MAIN_PLACE then
 			entryBusy = false
+			entryManual = false
 			return true
 		end
 		if ok and res == true then
 			entryBusy = false
+			entryManual = false
 			return true
 		end
 		log("ENTRY", "tentativa " .. attempt .. " falhou" .. (ok and "" or (": " .. short(res, 160))))
+		if not entryManual and not readAuto() then
+			log("AUTO", "entrada cancelada apos tentativa " .. attempt .. ": AUTO OFF")
+			break
+		end
 		if attempt < maxTries then
 			if UI.setStatus then UI.setStatus("Entrada falhou; nova tentativa em 6s (" .. attempt .. "/" .. maxTries .. ")") end
 			log("ENTRY", "nova tentativa em 6s...")
@@ -1809,6 +2183,7 @@ doEntryWithRetry = function(maxTries)
 		end
 	end
 	entryBusy = false
+	entryManual = false
 	log("ENTRY", "entrada nao concluiu; use o botao NOVA ENTRADA ou rode o loadstring de novo")
 	syncClipboard(true)
 	return false
@@ -1916,8 +2291,7 @@ local function main()
 	makeUI(title)
 
 	if inHub and not resumed and not readAuto() then
-		writeAuto(true)
-		log("AUTO", "loadstring manual no hub -> AUTO religado ON")
+		log("AUTO", "loadstring manual no hub com AUTO OFF -> respeitando OFF (nao religa sozinho)")
 	end
 
 	log("BOOT", "OMNIX_AUTO_STUDY6 v" .. VERSION .. " phase=" .. phase ..
@@ -1931,6 +2305,7 @@ local function main()
 	hookCharacter()
 	registerQueue()
 	startObservation()
+	startManualLoops()
 
 	-- watchdog do hub: com AUTO ON, se ficar ocioso no hub (entrada falhou,
 	-- dialogo do Camper nao abriu, HostStart sem teleport etc.) tenta de novo
@@ -1938,7 +2313,7 @@ local function main()
 		task.spawn(function()
 			while alive() and game.PlaceId == MAIN_PLACE do
 				task.wait(5)
-				if alive() and game.PlaceId == MAIN_PLACE and not entryBusy and readAuto() and not resumed then
+				if alive() and game.PlaceId == MAIN_PLACE and not entryBusy and readAuto() then
 					log("ENTRY", "watchdog: ocioso no hub com AUTO ON -> tentando entrar na raid")
 					doEntryWithRetry(2)
 				end
